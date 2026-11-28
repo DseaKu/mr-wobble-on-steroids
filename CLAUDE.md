@@ -18,7 +18,19 @@ Balance an upright object on one axis (inverted pendulum).
 - Use a complementary filter for the angle.
 - Use a fixed-rate control loop, about 200 Hz.
 
+## Purpose of this repo
+This is the fast copy of `DseaKu/mr-wobble`. The user learns in `mr-wobble`.
+In this repo, Claude builds the project. The user reads the result later.
+
 ## Rules for Claude
 - Read `PROGRESS.md` at the start of each session.
 - Update `PROGRESS.md` when a task is done or a decision changes.
-- Do not commit unless asked.
+- Write all the code. Do not wait for the user to write code.
+- Work through the plan in `PROGRESS.md` step by step without stopping for questions.
+  Make sensible decisions yourself and write them in `PROGRESS.md`.
+- Ask only for decisions that need hardware facts you cannot know
+  (for example pin numbers or motor data).
+- Commit after each finished step, with a clear message. Push to `origin/main`.
+- Keep CI green. Add tests for pure logic (filter, PID, inference) with
+  `ztest` on `native_sim`, and `pytest` for `sim/`.
+- Do not explain basics. Keep answers short.
