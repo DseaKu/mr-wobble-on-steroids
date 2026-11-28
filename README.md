@@ -21,7 +21,8 @@ here Claude writes the code, in `mr-wobble` a human learns to write it.
 | Control loop | 200 Hz, 0 overruns |
 | Simulation, random start up to 17° plus a push | PID 99 %, NN float 99 %, NN int8 98 % |
 
-The hardware drivers are in progress. See [PROGRESS.md](PROGRESS.md).
+The hardware drivers are written. The next step is the test on the real mechanics.
+See [PROGRESS.md](PROGRESS.md).
 
 ## Layout
 
@@ -61,6 +62,26 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python train.py      # about 45 s, writes firmware/src/control/nn_model.c
 ```
 
+## Wiring (ESP32-S3-DevKitC)
+
+| Part | Signal | GPIO |
+|---|---|---|
+| MPU-6050 (I2C0, 400 kHz, 0x68) | SDA / SCL | 1 / 2 |
+| Wheel encoder (PCNT, x4) | A / B | 4 / 5 |
+| TB6612FNG motor driver | PWMA (20 kHz) / AIN1 / AIN2 / STBY | 6 / 7 / 15 / 16 |
+
+MPU-6050, encoder and TB6612FNG logic run on 3V3. VM of the TB6612FNG goes to
+the motor supply. Connect all grounds. The pins are set in
+`firmware/boards/esp32s3_devkitc_procpu.overlay`.
+
+### Safety
+
+- The motor is **off by default**. Enable it with `CONFIG_WOBBLE_MOTOR_ENABLE=y`.
+- The output is limited to 30 % (`CONFIG_WOBBLE_MOTOR_MAX_PERMILLE`).
+- Above 30° the motor stops. It starts again only after the body is held
+  within 3° for 1 s.
+- If the IMU fails, the motor stops.
+
 ## Firmware
 
 Requirements: a Zephyr workspace in `~/zephyrproject` (v4.5.0) with a Python
@@ -77,6 +98,9 @@ make run      # build, flash and open the monitor
 
 Select the controller with Kconfig (`make menuconfig`):
 `WOBBLE_CONTROLLER_NN` (default) or `WOBBLE_CONTROLLER_PID`.
+IMU axes, encoder counts per turn and directions are Kconfig options too
+(`WOBBLE_IMU_*`, `WOBBLE_ENCODER_*`, `WOBBLE_MOTOR_INVERT`).
+`WOBBLE_IO_STUB=y` builds without hardware drivers.
 
 Unit tests for the control code (Linux):
 

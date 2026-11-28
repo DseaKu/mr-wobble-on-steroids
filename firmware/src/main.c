@@ -8,6 +8,8 @@
  * counts overruns, and prints a summary once each second.
  */
 
+#include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
@@ -37,8 +39,17 @@ struct control_state {
 	float theta;
 	float gyro;
 	float wheel_speed;
-	float u;
+	float u;      /* controller output */
+	bool armed;   /* motor allowed */
+	uint32_t upright_ticks;
+	uint32_t imu_errors;
 };
+
+#define DEG_TO_RAD   0.017453293f
+#define FALL_ANGLE   (CONFIG_WOBBLE_FALL_ANGLE_MDEG * 1e-3f * DEG_TO_RAD)
+#define ARM_ANGLE    (CONFIG_WOBBLE_ARM_ANGLE_MDEG * 1e-3f * DEG_TO_RAD)
+#define ARM_TICKS    (1000000U / PERIOD_US) /* 1 s upright before the motor starts */
+#define U_MAX        (CONFIG_WOBBLE_MOTOR_MAX_PERMILLE / 1000.0f)
 
 static void stats_reset(struct loop_stats *s)
 {
@@ -55,6 +66,27 @@ static void control_init(struct control_state *c)
 	comp_filter_init(&c->filter, CONFIG_WOBBLE_FILTER_ALPHA_PERMILLE / 1000.0f);
 	pid_init(&c->pid, &nn_teacher_gains);
 	c->u = 0.0f;
+	c->armed = false;
+	c->upright_ticks = 0;
+	c->imu_errors = 0;
+}
+
+/*
+ * Safety: the motor stops when the body falls past FALL_ANGLE. It starts
+ * again only after the body is held within ARM_ANGLE for ARM_TICKS.
+ */
+static void update_arming(struct control_state *c)
+{
+	float a = fabsf(c->theta);
+
+	if (a > FALL_ANGLE) {
+		c->armed = false;
+	}
+	c->upright_ticks = (a < ARM_ANGLE) ? c->upright_ticks + 1 : 0;
+	if (!c->armed && c->upright_ticks >= ARM_TICKS) {
+		c->armed = true;
+		pid_reset(&c->pid);
+	}
 }
 
 static void control_step(struct control_state *c)
@@ -62,6 +94,9 @@ static void control_step(struct control_state *c)
 	struct imu_sample s;
 
 	if (imu_read(&s) != 0) {
+		c->imu_errors++;
+		c->armed = false;
+		c->upright_ticks = 0;
 		motor_set(0.0f);
 		return;
 	}
@@ -74,7 +109,8 @@ static void control_step(struct control_state *c)
 #else
 	c->u = mlp_control(&nn_model, c->theta, c->gyro, c->wheel_speed);
 #endif
-	motor_set(c->u);
+	update_arming(c);
+	motor_set(c->armed ? CLAMP(c->u, -U_MAX, U_MAX) : 0.0f);
 }
 
 int main(void)
@@ -86,11 +122,12 @@ int main(void)
 	stats_reset(&stats);
 	control_init(&ctrl);
 	if (board_io_init() != 0) {
-		printk("mr-wobble: board_io_init failed\n");
-		return 0;
+		printk("mr-wobble: IMU missing, the motor stays off\n");
 	}
-	printk("mr-wobble: control loop at %u us, controller %s\n", PERIOD_US,
-	       IS_ENABLED(CONFIG_WOBBLE_CONTROLLER_PID) ? "PID" : "NN int8");
+	printk("mr-wobble: control loop at %u us, controller %s, motor %s (limit %d/1000)\n",
+	       PERIOD_US, IS_ENABLED(CONFIG_WOBBLE_CONTROLLER_PID) ? "PID" : "NN int8",
+	       IS_ENABLED(CONFIG_WOBBLE_MOTOR_ENABLE) ? "enabled" : "disabled",
+	       CONFIG_WOBBLE_MOTOR_MAX_PERMILLE);
 
 	k_ticks_t deadline = k_uptime_ticks();
 	int64_t next_report_ms = k_uptime_get() + REPORT_PERIOD_MS;
@@ -131,10 +168,12 @@ int main(void)
 		/* Print a summary once each second. */
 		if (k_uptime_get() >= next_report_ms) {
 			printk("ticks=%u period_min=%uus period_max=%uus late_max=%uus "
-			       "step_max=%uus overruns=%u theta=%.3f u=%.3f\n",
+			       "step_max=%uus overruns=%u theta=%.2fdeg gyro=%.2f wheel=%.1f u=%.3f %s imu_err=%u\n",
 			       stats.ticks, stats.period_min_us, stats.period_max_us,
 			       stats.late_max_us, stats.step_max_us, stats.overruns,
-			       (double)ctrl.theta, (double)ctrl.u);
+			       (double)(ctrl.theta / DEG_TO_RAD), (double)ctrl.gyro,
+			       (double)ctrl.wheel_speed, (double)ctrl.u,
+			       ctrl.armed ? "ARMED" : "safe", ctrl.imu_errors);
 			stats_reset(&stats);
 			next_report_ms += REPORT_PERIOD_MS;
 		}

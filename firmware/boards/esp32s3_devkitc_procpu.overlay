@@ -1,0 +1,111 @@
+/*
+ * mr-wobble wiring on the ESP32-S3-DevKitC (N16R8).
+ *
+ * Pins that are not used: GPIO0, 3, 45, 46 (strapping), 19, 20 (USB),
+ * 26-32 (flash), 33-37 (octal PSRAM), 38 and 48 (RGB LED on some revisions),
+ * 43, 44 (UART0).
+ *
+ *   MPU-6050   SDA  GPIO1     SCL  GPIO2     (I2C0, 400 kHz, address 0x68)
+ *   Encoder    A    GPIO4     B    GPIO5     (PCNT unit 0, x4 quadrature)
+ *   TB6612FNG  PWMA GPIO6     AIN1 GPIO7     AIN2 GPIO15    STBY GPIO16
+ *
+ * Power: MPU-6050 VCC to 3V3. Encoder VCC to 3V3 (or to 5 V only with level
+ * shifting of A and B). TB6612FNG VCC to 3V3, VM to the motor supply.
+ * Connect all grounds.
+ */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	aliases {
+		imu0 = &mpu6050;
+		qdec0 = &pcnt;
+	};
+
+	zephyr,user {
+		pwms = <&ledc0 0 PWM_USEC(50) PWM_POLARITY_NORMAL>; /* 20 kHz */
+		pwm-names = "motor";
+		motor-in1-gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+		motor-in2-gpios = <&gpio0 15 GPIO_ACTIVE_HIGH>;
+		motor-stby-gpios = <&gpio0 16 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&i2c0 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_FAST>;
+
+	mpu6050: mpu6050@68 {
+		compatible = "invensense,mpu6050";
+		reg = <0x68>;
+		status = "okay";
+		accel-fs = <4>;
+		gyro-fs = <500>;
+	};
+};
+
+&pinctrl {
+	pcnt_default: pcnt_default {
+		group1 {
+			pinmux = <PCNT0_CH0SIG_GPIO4>,
+				 <PCNT0_CH0CTRL_GPIO5>,
+				 <PCNT0_CH1SIG_GPIO5>,
+				 <PCNT0_CH1CTRL_GPIO4>;
+			bias-pull-up;
+		};
+	};
+
+	ledc0_default: ledc0_default {
+		group1 {
+			pinmux = <LEDC_CH0_GPIO6>;
+			output-enable;
+		};
+	};
+};
+
+&pcnt {
+	pinctrl-0 = <&pcnt_default>;
+	pinctrl-names = "default";
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	unit0@0 {
+		reg = <0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		filter = <100>; /* 1.25 us glitch filter */
+
+		/* Edges of A, direction from B. */
+		channelA@0 {
+			reg = <0>;
+			sig-pos-mode = <2>;
+			sig-neg-mode = <1>;
+			ctrl-h-mode = <0>;
+			ctrl-l-mode = <1>;
+		};
+
+		/* Edges of B, direction from A. Together: 4 counts per encoder cycle. */
+		channelB@1 {
+			reg = <1>;
+			sig-pos-mode = <1>;
+			sig-neg-mode = <2>;
+			ctrl-h-mode = <0>;
+			ctrl-l-mode = <1>;
+		};
+	};
+};
+
+&ledc0 {
+	pinctrl-0 = <&ledc0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel0@0 {
+		reg = <0x0>;
+		timer = <0>;
+	};
+};

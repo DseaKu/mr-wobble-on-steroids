@@ -6,9 +6,14 @@ project(mr_wobble)
 target_include_directories(app PRIVATE src src/control)
 target_sources(app PRIVATE
 	src/main.c
-	src/io_stub.c
 	src/control/comp_filter.c
 	src/control/pid.c
 	src/control/mlp_int8.c
 	src/control/nn_model.c
 )
+
+if(CONFIG_WOBBLE_IO_STUB)
+	target_sources(app PRIVATE src/io_stub.c)
+else()
+	target_sources(app PRIVATE src/io_hw.c)
+endif()

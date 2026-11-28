@@ -9,6 +9,13 @@ The project does not have version numbers yet. Entries use dates.
 
 ### Added
 
+- Hardware drivers in `firmware/src/io_hw.c`: MPU-6050 over I2C, wheel encoder
+  with PCNT (x4), TB6612FNG motor driver with LEDC PWM. Pins in
+  `firmware/boards/esp32s3_devkitc_procpu.overlay`.
+- Safety: motor off by default, 30 % output limit, motor stop above 30°,
+  re-arm after 1 s within 3°, motor stop on IMU errors.
+- Kconfig options for IMU axes, encoder counts per turn, directions, and a
+  stub IO build.
 - MIT license.
 - README for the fast repo: results, layout, how it works.
 - PC simulation in `sim/`: reaction-wheel pendulum, IMU model, complementary

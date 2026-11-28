@@ -77,7 +77,16 @@ Rust firmware (old, only in git history, commit 1c72059):
 - `main.c`: each tick reads the IMU, filters, runs the controller, sets the
   motor. Kconfig `WOBBLE_CONTROLLER_PID` or `WOBBLE_CONTROLLER_NN` (default).
   The summary also prints `step_max`, `theta` and `u`.
-- `board_io.h` with `io_stub.c`: placeholder for IMU, encoder and motor.
+- `board_io.h` with `io_hw.c` (real drivers) and `io_stub.c`
+  (`CONFIG_WOBBLE_IO_STUB=y`).
+- 2026-11-28: drivers written. Pins selected by Claude (the user did not wire
+  yet): MPU-6050 SDA 1 / SCL 2, encoder A 4 / B 5, TB6612FNG PWMA 6, AIN1 7,
+  AIN2 15, STBY 16. Decision: TB6612FNG as motor driver (3.3 V logic,
+  common for small DC motors).
+- Safety in `main.c`: motor off by default (`WOBBLE_MOTOR_ENABLE`),
+  30 % limit, stop above 30 deg, re-arm after 1 s within 3 deg.
+- Tested on the board without parts: "imu MISSING", motor stays off, the
+  loop runs normally.
 - Tested on the board (stub IO): period 5000 us, late_max=0, overruns=0,
   step_max=35 us for the int8 network.
 - `firmware/tests/control/`: ztest on `native_sim/native/64`
@@ -96,6 +105,10 @@ Rust firmware (old, only in git history, commit 1c72059):
 
 ## Next step
 
-Step 1 and step 4 need the hardware facts in "Open questions".
-Then: replace `io_stub.c` with real drivers (MPU-6050 over I2C, encoder with
-PCNT, motor with LEDC PWM), log data, and tune the PID on the device.
+1. Wire the parts as in the README. Run with the motor off and check the
+   summary: theta must follow the tilt, gyro must have the same sign as the
+   change of theta, wheel must change when the wheel turns by hand.
+   Fix the axes and directions with the `WOBBLE_IMU_*` and `*_INVERT` options.
+2. Enable the motor (30 % limit), hold the body upright, and check that the
+   motor pushes the body back up. If it pushes the wrong way: `WOBBLE_MOTOR_INVERT`.
+3. Log data (step 4), fit `PlantParams`, tune the PID, retrain the network.

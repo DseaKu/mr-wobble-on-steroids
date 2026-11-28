@@ -17,4 +17,66 @@ config WOBBLE_FILTER_ALPHA_PERMILLE
 	default 980
 	range 0 1000
 
+config WOBBLE_IO_STUB
+	bool "Use stub hardware IO (no IMU, encoder or motor)"
+	help
+	  The body stands still and upright, the motor does nothing.
+
+if !WOBBLE_IO_STUB
+
+config WOBBLE_IMU_ANGLE_AXIS
+	int "Accelerometer axis that tilts with the body (0=X, 1=Y, 2=Z)"
+	default 1
+	range 0 2
+	help
+	  theta = atan2(acc[ANGLE_AXIS], acc[UP_AXIS]).
+
+config WOBBLE_IMU_UP_AXIS
+	int "Accelerometer axis that points up when the body is upright"
+	default 2
+	range 0 2
+
+config WOBBLE_IMU_GYRO_AXIS
+	int "Gyro axis about the balance axis (0=X, 1=Y, 2=Z)"
+	default 0
+	range 0 2
+
+config WOBBLE_IMU_GYRO_INVERT
+	bool "Invert the gyro sign"
+	help
+	  Set this when theta grows but the gyro reading is negative.
+
+config WOBBLE_ENCODER_CPR
+	int "Encoder counts per wheel revolution (after x4 decoding)"
+	default 1320
+	help
+	  Example: 11 pulses per motor turn, 1:30 gear, x4 decoding = 1320.
+
+config WOBBLE_ENCODER_INVERT
+	bool "Invert the encoder direction"
+
+config WOBBLE_MOTOR_INVERT
+	bool "Invert the motor direction"
+
+endif # !WOBBLE_IO_STUB
+
+config WOBBLE_MOTOR_ENABLE
+	bool "Drive the motor"
+	help
+	  Off by default for safety. With this off, the controller runs and the
+	  summary shows u, but the motor driver stays in standby.
+
+config WOBBLE_MOTOR_MAX_PERMILLE
+	int "Motor output limit [1/1000 of full voltage]"
+	default 300
+	range 0 1000
+
+config WOBBLE_FALL_ANGLE_MDEG
+	int "Motor off above this angle [1/1000 deg]"
+	default 30000
+
+config WOBBLE_ARM_ANGLE_MDEG
+	int "Motor on again when the angle stays below this value for 1 s [1/1000 deg]"
+	default 3000
+
 source "Kconfig.zephyr"
