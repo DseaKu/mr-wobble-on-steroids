@@ -78,7 +78,9 @@ ZTEST(pid, test_zero_input_gives_zero_output)
 	struct pid c;
 
 	pid_init(&c, &test_gains);
-	zassert_within(pid_update(&c, 0.0f, 0.0f, 0.0f, DT), 0.0f, 1e-7f);
+	float u = pid_update(&c, 0.0f, 0.0f, 0.0f, DT);
+
+	zassert_within(u, 0.0f, 1e-7f);
 }
 
 ZTEST(pid, test_terms)
@@ -221,8 +223,11 @@ ZTEST(observer, test_first_step)
 
 	wheel_observer_init(&o, &obs_p);
 	wheel_observer_reset(&o, 0.0f);
-	/* dw = dt * tau_stall * u / I_w = 0.005 * 0.004 * 0.5 / 1e-5 = 1.0 */
-	zassert_within(wheel_observer_update(&o, 0.5f, true, 0.0f, DT), 1.0f, 1e-4f);
+	/* dw = dt * tau_stall * u / I_w = 0.005 * 0.004 * 0.5 / 1e-5 = 1.0.
+	 * zassert_within evaluates its first argument twice: use a variable. */
+	float w = wheel_observer_update(&o, 0.5f, true, 0.0f, DT);
+
+	zassert_within(w, 1.0f, 1e-4f, "w=%f", (double)w);
 }
 
 ZTEST(observer, test_hall_correction_keeps_sign)
