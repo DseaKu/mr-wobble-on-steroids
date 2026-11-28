@@ -9,6 +9,8 @@ The project does not have version numbers yet. Entries use dates.
 
 ### Added
 
+- MIT license.
+- README for the fast repo: results, layout, how it works.
 - PC simulation in `sim/`: reaction-wheel pendulum, IMU model, complementary
   filter, PID, NumPy MLP (353 weights), int8 quantization, C export.
 - `sim/train.py`: trains the network to copy the PID and writes the C model.

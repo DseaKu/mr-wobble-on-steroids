@@ -1,54 +1,94 @@
-# mr-wobble
+# mr-wobble-on-steroids
 
-A one-axis balancing device (inverted pendulum).
-A small neural network controls the motor.
-Training runs on the PC. Inference runs on the device.
+[![CI](https://github.com/DseaKu/mr-wobble-on-steroids/actions/workflows/build.yml/badge.svg)](https://github.com/DseaKu/mr-wobble-on-steroids/actions/workflows/build.yml)
 
-## Hardware
+Mr. Wobble refuses to fall over. 353 int8 weights make sure of it.
 
-- ESP32-S3-N16R8 board (16 MB flash, 8 MB PSRAM)
-- IMU for the angle (MPU-6050)
-- DC motor with encoder and motor driver
+A one-axis balancing device (reaction-wheel inverted pendulum) on an ESP32-S3.
+A PID controller balances it in simulation. A small neural network learns to
+copy the PID on the PC, is quantized to int8, and runs on the device.
 
-## Status
+This is the "fast" copy of [mr-wobble](https://github.com/DseaKu/mr-wobble):
+here Claude writes the code, in `mr-wobble` a human learns to write it.
 
-Work in progress. The firmware skeleton runs a fixed 200 Hz control loop.
-The IMU, the PID controller, and the neural network are not on the device yet.
-See [PROGRESS.md](PROGRESS.md) for the plan and the current state.
+## Results so far
+
+| | Value |
+|---|---|
+| Network | 3 → 16 → 16 → 1, ReLU, 353 weights, int8 |
+| C vs. Python inference | bit-exact (69 of 69 test vectors) |
+| Control step on ESP32-S3 (int8 network) | 35 µs of a 5 ms budget |
+| Control loop | 200 Hz, 0 overruns |
+| Simulation, random start up to 17° plus a push | PID 99 %, NN float 99 %, NN int8 98 % |
+
+The hardware drivers are in progress. See [PROGRESS.md](PROGRESS.md).
+
+## Layout
+
+```
+sim/                    Python + NumPy: model, filter, PID, training, int8 export
+  wobble/               plant, sensors, pid, mlp, quant, export_c
+  train.py              train the network and write the C model
+  tests/                pytest
+firmware/               Zephyr RTOS v4.5.0, C
+  src/main.c            200 Hz control loop
+  src/control/          complementary filter, PID, int8 MLP, generated model
+  src/board_io.h        IMU, encoder and motor interface
+  tests/control/        ztest on native_sim
+```
+
+## How it works
+
+1. **Model.** `sim/wobble/plant.py` models the body and the reaction wheel,
+   with a DC motor that has back-EMF.
+2. **Teacher.** A PID on the angle plus wheel-speed feedback. The start gains
+   come from a discrete LQR on the linear model.
+3. **Student.** The network sees the filtered angle, the gyro rate and the
+   wheel speed, and learns the PID output from simulated runs with noise
+   and pushes.
+4. **int8.** Weights and activations are int8, the accumulator is int32,
+   requantization uses a fixed-point multiplier and shift. The C code
+   (`mlp_int8.c`) gives the same bits as Python (`quant.py`).
+5. **Device.** Each 5 ms tick: read the IMU, run the complementary filter,
+   run the network (or the PID, via Kconfig), set the motor.
+
+## Simulation
+
+```sh
+cd sim
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/pytest
+.venv/bin/python train.py      # about 45 s, writes firmware/src/control/nn_model.c
+```
 
 ## Firmware
 
-The firmware uses Zephyr RTOS (v4.5.0) in C. It is in `firmware/`.
-Board target: `esp32s3_devkitc/esp32s3/procpu`.
-
-Requirements:
-
-- Zephyr workspace in `~/zephyrproject` with a Python venv in `.venv`
-- Zephyr SDK with the `xtensa-espressif_esp32s3_zephyr-elf` toolchain
-- Espressif blobs (`west blobs fetch hal_espressif`)
-
-Build and flash:
+Requirements: a Zephyr workspace in `~/zephyrproject` (v4.5.0) with a Python
+venv in `.venv`, the Zephyr SDK with `xtensa-espressif_esp32s3_zephyr-elf`,
+and the Espressif blobs (`west blobs fetch hal_espressif`).
 
 ```sh
 cd firmware
 make          # build
 make flash    # build and flash
 make monitor  # serial monitor (exit with Ctrl+])
-make run      # build, flash, and open the monitor
+make run      # build, flash and open the monitor
 ```
 
-The Makefile finds the first `/dev/cu.usbmodem*` port.
-To use a different port, set `PORT`:
+Select the controller with Kconfig (`make menuconfig`):
+`WOBBLE_CONTROLLER_NN` (default) or `WOBBLE_CONTROLLER_PID`.
+
+Unit tests for the control code (Linux):
 
 ```sh
-make flash PORT=/dev/cu.usbmodemXXXX
+west twister -T firmware/tests -p native_sim/native/64
 ```
 
 ## CI
 
-GitHub Actions builds the firmware on each push and pull request.
-The workflow is in `.github/workflows/build.yml`.
+GitHub Actions runs three jobs on each push and pull request: the ESP32-S3
+build, the ztest suite on `native_sim`, and pytest.
 
 ## License
 
-No license yet.
+MIT, see [LICENSE](LICENSE).
