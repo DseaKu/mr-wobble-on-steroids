@@ -51,6 +51,44 @@ struct control_state {
 #define ARM_TICKS    (1000000U / PERIOD_US) /* 1 s upright before the motor starts */
 #define U_MAX        (CONFIG_WOBBLE_MOTOR_MAX_PERMILLE / 1000.0f)
 
+/*
+ * Printing over the console takes milliseconds. A separate low-priority
+ * thread prints, so the control loop never waits for the console.
+ */
+struct report {
+	struct loop_stats stats;
+	float theta, gyro, wheel_speed, u;
+	bool armed;
+	uint32_t imu_errors;
+	float acc[3], gyr[3];
+};
+
+K_MSGQ_DEFINE(report_q, sizeof(struct report), 2, 4);
+
+static void report_thread(void *a, void *b, void *c)
+{
+	struct report r;
+
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+	while (1) {
+		k_msgq_get(&report_q, &r, K_FOREVER);
+		printk("ticks=%u period_min=%uus period_max=%uus late_max=%uus step_max=%uus "
+		       "overruns=%u theta=%.2fdeg gyro=%.2f wheel=%.1f u=%.3f %s imu_err=%u\n",
+		       r.stats.ticks, r.stats.period_min_us, r.stats.period_max_us,
+		       r.stats.late_max_us, r.stats.step_max_us, r.stats.overruns,
+		       (double)(r.theta / DEG_TO_RAD), (double)r.gyro, (double)r.wheel_speed,
+		       (double)r.u, r.armed ? "ARMED" : "safe", r.imu_errors);
+		printk("  raw acc=%.2f %.2f %.2f m/s2 gyro=%.3f %.3f %.3f rad/s\n",
+		       (double)r.acc[0], (double)r.acc[1], (double)r.acc[2], (double)r.gyr[0],
+		       (double)r.gyr[1], (double)r.gyr[2]);
+	}
+}
+
+K_THREAD_DEFINE(report_tid, 2048, report_thread, NULL, NULL, NULL,
+		K_LOWEST_APPLICATION_THREAD_PRIO, 0, 0);
+
 static void stats_reset(struct loop_stats *s)
 {
 	s->ticks = 0;
@@ -165,15 +203,18 @@ int main(void)
 		stats.step_max_us = MAX(stats.step_max_us,
 					k_cyc_to_us_ceil32(k_cycle_get_32() - step_start));
 
-		/* Print a summary once each second. */
+		/* Hand a summary to the report thread once each second. */
 		if (k_uptime_get() >= next_report_ms) {
-			printk("ticks=%u period_min=%uus period_max=%uus late_max=%uus "
-			       "step_max=%uus overruns=%u theta=%.2fdeg gyro=%.2f wheel=%.1f u=%.3f %s imu_err=%u\n",
-			       stats.ticks, stats.period_min_us, stats.period_max_us,
-			       stats.late_max_us, stats.step_max_us, stats.overruns,
-			       (double)(ctrl.theta / DEG_TO_RAD), (double)ctrl.gyro,
-			       (double)ctrl.wheel_speed, (double)ctrl.u,
-			       ctrl.armed ? "ARMED" : "safe", ctrl.imu_errors);
+			struct report r = {.stats = stats,
+					   .theta = ctrl.theta,
+					   .gyro = ctrl.gyro,
+					   .wheel_speed = ctrl.wheel_speed,
+					   .u = ctrl.u,
+					   .armed = ctrl.armed,
+					   .imu_errors = ctrl.imu_errors};
+
+			imu_last_raw(r.acc, r.gyr);
+			k_msgq_put(&report_q, &r, K_NO_WAIT); /* drop if the printer is behind */
 			stats_reset(&stats);
 			next_report_ms += REPORT_PERIOD_MS;
 		}

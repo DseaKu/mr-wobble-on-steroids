@@ -6,6 +6,7 @@
 #include <math.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/pwm.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/kernel.h>
@@ -17,6 +18,7 @@
 #define TWO_PI    6.2831853f
 
 static const struct device *const imu = DEVICE_DT_GET(DT_ALIAS(imu0));
+static const struct device *const imu_bus = DEVICE_DT_GET(DT_BUS(DT_ALIAS(imu0)));
 static const struct device *const qdec = DEVICE_DT_GET(DT_ALIAS(qdec0));
 static const struct pwm_dt_spec motor_pwm = PWM_DT_SPEC_GET_BY_NAME(USER_NODE, motor);
 static const struct gpio_dt_spec motor_in1 = GPIO_DT_SPEC_GET(USER_NODE, motor_in1_gpios);
@@ -30,6 +32,16 @@ static bool motor_ok;
 static int32_t enc_last;
 static int64_t enc_last_cyc;
 static float wheel_speed;
+static float raw_acc[3];
+static float raw_gyr[3];
+
+void imu_last_raw(float acc[3], float gyro[3])
+{
+	for (int i = 0; i < 3; i++) {
+		acc[i] = raw_acc[i];
+		gyro[i] = raw_gyr[i];
+	}
+}
 
 static int motor_init(void)
 {
@@ -57,6 +69,28 @@ static int encoder_read(int32_t *count)
 	return ret;
 }
 
+/*
+ * Diagnostic: ask both possible MPU-6050 addresses for WHO_AM_I (reg 0x75).
+ * A full bus scan with empty reads blocks in the ESP32 I2C driver.
+ */
+static void i2c_probe(void)
+{
+	if (!device_is_ready(imu_bus)) {
+		printk("i2c probe: bus not ready\n");
+		return;
+	}
+	for (uint16_t addr = 0x68; addr <= 0x69; addr++) {
+		uint8_t who = 0;
+		int ret = i2c_reg_read_byte(imu_bus, addr, 0x75, &who);
+
+		if (ret == 0) {
+			printk("i2c probe: 0x%02x answers, WHO_AM_I=0x%02x\n", addr, who);
+		} else {
+			printk("i2c probe: 0x%02x no answer (%d)\n", addr, ret);
+		}
+	}
+}
+
 int board_io_init(void)
 {
 	imu_ok = device_is_ready(imu);
@@ -64,6 +98,9 @@ int board_io_init(void)
 	enc_last_cyc = k_cycle_get_64();
 	motor_ok = motor_init() == 0;
 
+	if (!imu_ok) {
+		i2c_probe();
+	}
 	printk("board_io: imu %s, encoder %s, motor %s\n", imu_ok ? "ok" : "MISSING",
 	       qdec_ok ? "ok" : "MISSING", motor_ok ? "ok" : "MISSING");
 	return imu_ok ? 0 : -ENODEV;
@@ -83,6 +120,10 @@ int imu_read(struct imu_sample *s)
 	ret = ret ?: sensor_channel_get(imu, SENSOR_CHAN_GYRO_XYZ, gyr);
 	if (ret != 0) {
 		return ret;
+	}
+	for (int i = 0; i < 3; i++) {
+		raw_acc[i] = (float)sensor_value_to_double(&acc[i]);
+		raw_gyr[i] = (float)sensor_value_to_double(&gyr[i]);
 	}
 	/* Units: acc [m/s^2] (only the ratio matters), gyro [rad/s]. */
 	s->acc_y = (float)sensor_value_to_double(&acc[CONFIG_WOBBLE_IMU_ANGLE_AXIS]);

@@ -85,6 +85,20 @@ Rust firmware (old, only in git history, commit 1c72059):
   common for small DC motors).
 - Safety in `main.c`: motor off by default (`WOBBLE_MOTOR_ENABLE`),
   30 % limit, stop above 30 deg, re-arm after 1 s within 3 deg.
+- 2026-11-28: MPU-6050 works ("imu ok", 0 errors). I2C now on GPIO41/42
+  (R7 SDA, R6 SCL). Lessons from the setup:
+  - The first sensor was destroyed: VCC/GND swapped or shorted. The board did
+    not boot while it was connected.
+  - A 2-pin connector across a breakout row (`GND | S | VC2`) puts one power
+    wire on a GPIO. Use separate wires on black (GND) and red (VC2).
+  - Root cause of the long I2C failure (-116, arbitration lost): the sensor
+    supply and the ESP32 had no common ground.
+  - Without a sensor, the probe gives -5 (NACK). -116 points to a wiring or
+    ground problem, not to a missing device.
+- First readings at rest: I2C read about 0.5 ms per tick, loop period
+  4998-5001 us. Gyro bias about 0.064 rad/s on Y (needs calibration).
+  The sensor is not mounted yet, so the axes are not set.
+- Printing moved to a low-priority thread (it delayed the loop by 2.6 ms).
 - Tested on the board without parts: "imu MISSING", motor stays off, the
   loop runs normally.
 - Tested on the board (stub IO): period 5000 us, late_max=0, overruns=0,
@@ -105,10 +119,9 @@ Rust firmware (old, only in git history, commit 1c72059):
 
 ## Next step
 
-1. Wire the parts as in the README. Run with the motor off and check the
-   summary: theta must follow the tilt, gyro must have the same sign as the
-   change of theta, wheel must change when the wheel turns by hand.
-   Fix the axes and directions with the `WOBBLE_IMU_*` and `*_INVERT` options.
-2. Enable the motor (30 % limit), hold the body upright, and check that the
-   motor pushes the body back up. If it pushes the wrong way: `WOBBLE_MOTOR_INVERT`.
-3. Log data (step 4), fit `PlantParams`, tune the PID, retrain the network.
+1. Mount the MPU-6050 on the body. Then set `WOBBLE_IMU_*` from the raw values
+   (upright = theta about 0, gyro sign same as the change of theta).
+2. Gyro bias calibration at startup (average while the body is still).
+3. Encoder and motor driver: wire, check the direction with the motor off.
+4. Enable the motor (30 % limit) and test. Then log data (step 4), fit
+   `PlantParams`, tune the PID, retrain the network.

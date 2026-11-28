@@ -5,7 +5,7 @@
  * 26-32 (flash), 33-37 (octal PSRAM), 38 and 48 (RGB LED on some revisions),
  * 43, 44 (UART0).
  *
- *   MPU-6050   SDA  GPIO1     SCL  GPIO2     (I2C0, 400 kHz, address 0x68)
+ *   MPU-6050   SDA  GPIO41    SCL  GPIO42    (I2C0, 400 kHz, address 0x68)
  *   Encoder    A    GPIO4     B    GPIO5     (PCNT unit 0, x4 quadrature)
  *   TB6612FNG  PWMA GPIO6     AIN1 GPIO7     AIN2 GPIO15    STBY GPIO16
  *
@@ -46,6 +46,21 @@
 };
 
 &pinctrl {
+	/*
+	 * I2C moved from GPIO1/2 to GPIO41/42 during debugging (Freenove breakout:
+	 * R7 = GPIO41, R6 = GPIO42). The real cause of the failures was a missing
+	 * common ground between the sensor supply and the ESP32.
+	 */
+	i2c0_default: i2c0_default {
+		group1 {
+			pinmux = <I2C0_SDA_GPIO41>,
+				 <I2C0_SCL_GPIO42>;
+			bias-pull-up;
+			drive-open-drain;
+			output-high;
+		};
+	};
+
 	pcnt_default: pcnt_default {
 		group1 {
 			pinmux = <PCNT0_CH0SIG_GPIO4>,

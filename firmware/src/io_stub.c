@@ -24,3 +24,11 @@ void motor_set(float u)
 {
 	(void)u;
 }
+
+void imu_last_raw(float acc[3], float gyro[3])
+{
+	for (int i = 0; i < 3; i++) {
+		acc[i] = (i == 2) ? 9.81f : 0.0f;
+		gyro[i] = 0.0f;
+	}
+}

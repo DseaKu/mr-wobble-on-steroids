@@ -66,12 +66,18 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 | Part | Signal | GPIO |
 |---|---|---|
-| MPU-6050 (I2C0, 400 kHz, 0x68) | SDA / SCL | 1 / 2 |
+| MPU-6050 (I2C0, 400 kHz, 0x68) | SDA / SCL | 41 / 42 |
 | Wheel encoder (PCNT, x4) | A / B | 4 / 5 |
 | TB6612FNG motor driver | PWMA (20 kHz) / AIN1 / AIN2 / STBY | 6 / 7 / 15 / 16 |
 
 MPU-6050, encoder and TB6612FNG logic run on 3V3. VM of the TB6612FNG goes to
-the motor supply. Connect all grounds. The pins are set in
+the motor supply. **Connect all grounds** (the I2C bus does not work without a
+common ground between the sensor and the ESP32).
+
+On the Freenove breakout board each row is `GND | S | VC2`. Power must go to
+the black (GND) and red (VC2) pins. A 2-pin connector across one row always
+puts one wire on the GPIO pin in the middle. Rows: R6 = GPIO42 (SCL),
+R7 = GPIO41 (SDA). The pins are set in
 `firmware/boards/esp32s3_devkitc_procpu.overlay`.
 
 ### Safety

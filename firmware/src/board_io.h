@@ -15,6 +15,9 @@ struct imu_sample {
 };
 
 int board_io_init(void);
+
+/* Last raw IMU values: acc [m/s^2] X, Y, Z and gyro [rad/s] X, Y, Z. For setup. */
+void imu_last_raw(float acc[3], float gyro[3]);
 int imu_read(struct imu_sample *s);
 float encoder_wheel_speed(void); /* wheel speed relative to the body [rad/s] */
 void motor_set(float u);         /* normalized voltage in [-1, 1] */

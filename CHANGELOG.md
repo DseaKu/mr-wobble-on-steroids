@@ -16,6 +16,8 @@ The project does not have version numbers yet. Entries use dates.
   re-arm after 1 s within 3°, motor stop on IMU errors.
 - Kconfig options for IMU axes, encoder counts per turn, directions, and a
   stub IO build.
+- I2C diagnostic at boot: reads WHO_AM_I at 0x68 and 0x69 when the IMU is missing.
+- Summary prints raw accelerometer and gyro values (for axis setup).
 - MIT license.
 - README for the fast repo: results, layout, how it works.
 - PC simulation in `sim/`: reaction-wheel pendulum, IMU model, complementary
@@ -41,6 +43,10 @@ The project does not have version numbers yet. Entries use dates.
 - `PROGRESS.md` with the plan and the current state.
 
 ### Changed
+
+- I2C for the MPU-6050 moved from GPIO1/2 to GPIO41/42.
+- The summary is printed by a separate low-priority thread. Before, the
+  print blocked the control loop (late by up to 2.6 ms).
 
 - Firmware moves from Rust (esp-hal) to Zephyr in C.
   Reason: get experience with Zephyr.
