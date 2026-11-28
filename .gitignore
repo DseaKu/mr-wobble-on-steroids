@@ -35,3 +35,6 @@ Thumbs.db
 .env
 .env.*
 .claude/settings.local.json
+
+# Zephyr twister output
+twister-out*/

@@ -1,0 +1,20 @@
+mainmenu "mr-wobble"
+
+choice WOBBLE_CONTROLLER
+	prompt "Balance controller"
+	default WOBBLE_CONTROLLER_NN
+
+config WOBBLE_CONTROLLER_PID
+	bool "PID (teacher)"
+
+config WOBBLE_CONTROLLER_NN
+	bool "int8 neural network"
+
+endchoice
+
+config WOBBLE_FILTER_ALPHA_PERMILLE
+	int "Complementary filter gyro weight [1/1000]"
+	default 980
+	range 0 1000
+
+source "Kconfig.zephyr"

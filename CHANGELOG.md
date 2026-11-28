@@ -9,6 +9,17 @@ The project does not have version numbers yet. Entries use dates.
 
 ### Added
 
+- PC simulation in `sim/`: reaction-wheel pendulum, IMU model, complementary
+  filter, PID, NumPy MLP (353 weights), int8 quantization, C export.
+- `sim/train.py`: trains the network to copy the PID and writes the C model.
+- Control code in `firmware/src/control/`: complementary filter, PID,
+  int8 MLP inference (bit-exact with Python).
+- Control loop runs the filter and the controller each tick. Kconfig choice
+  between PID and the int8 network. Summary prints the control step time.
+- Hardware interface `board_io.h` with a stub implementation.
+- Tests: ztest in `firmware/tests/control/` and pytest in `sim/tests/`.
+- CI jobs `firmware-tests` (twister on `native_sim/native/64`) and `sim-tests`.
+
 - Zephyr RTOS firmware skeleton in C in `firmware/`.
   Board target: `esp32s3_devkitc/esp32s3/procpu`.
 - Fixed-rate control loop at 200 Hz with an absolute deadline.

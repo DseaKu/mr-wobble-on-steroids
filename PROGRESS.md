@@ -7,13 +7,13 @@
 - [ ] 1. Read the angle from the IMU (GY-521 / MPU-6050). Use a complementary
       filter.
 - [x] 2. Run a fixed-rate control loop, about 200 Hz. (needs language choice)
-- [ ] 3. Write and tune a PID controller on the device. (simulation done, see
-      below)
+- [ ] 3. Write and tune a PID controller on the device. (code and simulation
+      done; tuning on the device needs hardware)
 - [ ] 4. Log angle, angular speed and motor command. (needs hardware)
-- [ ] 5. Train a small neural network on the PC to copy the PID output.
-      (simulation done, see below)
-- [ ] 6. Convert the weights to int8. (done in simulation; run on ESP32-S3 still
-      open)
+- [x] 5. Train a small neural network on the PC to copy the PID output.
+      (in simulation; retrain with logged data later)
+- [x] 6. Convert the weights to int8 and run it on the ESP32-S3.
+      35 us per control step on the board.
 
 ## Current state
 
@@ -53,13 +53,49 @@ Rust firmware (old, only in git history, commit 1c72059):
 
 ## Done on PC (folder `sim/`)
 
+- 2026-11-28 (fast repo): Python package `sim/wobble/`.
+  - `plant.py`: reaction-wheel pendulum model, RK4, linearization.
+    Parameters are estimates (see open questions).
+  - `sensors.py`: IMU noise model and complementary filter (alpha 0.98).
+  - `pid.py`: PID on the angle plus wheel-speed feedback, anti-windup.
+    Start gains from a discrete LQR: kp=14.87, ki=0, kd=1.62, kw=0.0297.
+  - `mlp.py`: MLP 3-16-16-1, ReLU, 353 weights, Adam in NumPy.
+  - `quant.py`: int8 weights and activations, int32 accumulator,
+    fixed-point requantization (mult, shift). Bit-exact with the C code.
+  - `export_c.py`: writes `firmware/src/control/nn_model.c` and
+    `firmware/tests/control/src/nn_vectors.h`.
+- `sim/train.py`: collect PID data (with action noise and pushes), train,
+  quantize, evaluate, export. About 45 s. Result: success from random starts
+  up to 17 deg with a push: PID 99 %, NN float 99 %, NN int8 98 %.
+- Venv: `python3 -m venv sim/.venv && sim/.venv/bin/pip install -r sim/requirements.txt`.
+  Tests: `cd sim && .venv/bin/pytest` (21 tests).
+
+## Done in firmware
+
+- `firmware/src/control/`: `comp_filter.c`, `pid.c`, `mlp_int8.c`,
+  `nn_model.c` (generated). Same algorithms as `sim/`.
+- `main.c`: each tick reads the IMU, filters, runs the controller, sets the
+  motor. Kconfig `WOBBLE_CONTROLLER_PID` or `WOBBLE_CONTROLLER_NN` (default).
+  The summary also prints `step_max`, `theta` and `u`.
+- `board_io.h` with `io_stub.c`: placeholder for IMU, encoder and motor.
+- Tested on the board (stub IO): period 5000 us, late_max=0, overruns=0,
+  step_max=35 us for the int8 network.
+- `firmware/tests/control/`: ztest on `native_sim/native/64`
+  (filter, PID, 69 int8 vectors from Python, weight count).
+  Run: `west twister -T firmware/tests -p native_sim/native/64` (Linux only).
+- CI: jobs `build`, `firmware-tests` (twister) and `sim-tests` (pytest).
+
 ## Open questions
+
+- Mechanics: the model assumes a reaction-wheel pendulum (one DC motor turns
+  a wheel on the body). Is this correct, or is it a wheeled robot?
+- Pins: I2C SDA/SCL for the MPU-6050, encoder A/B, motor driver PWM and
+  direction pins, and the motor driver type.
+- Motor data: voltage, stall torque, no-load speed, encoder counts per turn.
+- Mass, height of the center of mass, wheel inertia (for `PlantParams`).
 
 ## Next step
 
-Step 2: fixed-rate loop at 200 Hz (no IMU needed).
-
-- [x] Use an absolute deadline: next = next + 5 ms.
-- [x] Measure tick time: keep the maximum, count overruns.
-- [ ] Print a summary once each second, not on each tick.
-- [ ] Optional: toggle a GPIO pin and measure the period.
+Step 1 and step 4 need the hardware facts in "Open questions".
+Then: replace `io_stub.c` with real drivers (MPU-6050 over I2C, encoder with
+PCNT, motor with LEDC PWM), log data, and tune the PID on the device.

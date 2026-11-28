@@ -1,4 +1,4 @@
-name: Build firmware
+name: CI
 
 on:
   push:
@@ -53,3 +53,56 @@ jobs:
             mr-wobble/build/zephyr/zephyr.elf
             mr-wobble/build/zephyr/.config
           if-no-files-found: error
+
+  firmware-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          path: mr-wobble
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up Zephyr (west, modules)
+        uses: zephyrproject-rtos/action-zephyr-setup@v1
+        with:
+          app-path: mr-wobble
+          toolchains: x86_64-zephyr-elf
+
+      # Unit tests for the control logic (filter, PID, int8 network) on the PC.
+      - name: Run ztest on native_sim
+        working-directory: mr-wobble
+        run: west twister -T firmware/tests -p native_sim/native/64 -v --inline-logs -O twister-out
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: twister-${{ github.sha }}
+          path: mr-wobble/twister-out/twister.json
+          if-no-files-found: ignore
+
+  sim-tests:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: sim
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Run pytest
+        run: pytest -q
+
