@@ -12,7 +12,7 @@ import numpy as np
 
 LAYERS = (3, 16, 16, 1)
 # theta [rad], gyro [rad/s], wheel_speed [rad/s] -> about [-1, 1]
-INPUT_SCALE = np.array([1.0 / 0.5, 1.0 / 5.0, 1.0 / 300.0])
+INPUT_SCALE = np.array([1.0 / 0.25, 1.0 / 2.5, 1.0 / 100.0])
 
 
 @dataclass

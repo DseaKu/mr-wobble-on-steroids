@@ -16,11 +16,11 @@ def test_quantize_multiplier(real):
 def linear_task():
     """Learn a linear controller, like the PID without saturation."""
     rng = np.random.default_rng(0)
-    raw = rng.uniform([-0.3, -2.0, -100.0], [0.3, 2.0, 100.0], size=(4000, 3))
+    raw = rng.uniform([-0.24, -2.4, -99.0], [0.24, 2.4, 99.0], size=(4000, 3))  # inside INPUT_SCALE
     k = np.array([3.0, 0.5, 0.003])
     y = np.clip(raw @ k, -1.0, 1.0)
     net = Mlp.init(np.random.default_rng(1))
-    train(net, raw * INPUT_SCALE, y, epochs=40, rng=np.random.default_rng(2))
+    train(net, raw * INPUT_SCALE, y, epochs=120, rng=np.random.default_rng(2))
     return raw, y, net
 
 
@@ -34,13 +34,14 @@ def test_float_net_learns(linear_task):
     assert np.mean((net.forward(raw * INPUT_SCALE) - y) ** 2) < 1e-3
 
 
-def test_int8_close_to_float(linear_task):
+def test_quantized_close_to_float(linear_task):
     raw, y, net = linear_task
     q = quantize(net, raw * INPUT_SCALE)
     u_f = np.clip(net.forward(raw[:300] * INPUT_SCALE), -1, 1)
     u_q = np.array([q(*r) for r in raw[:300]])
-    assert np.max(np.abs(u_f - u_q)) < 0.1
-    assert np.mean(np.abs(u_f - u_q)) < 0.02
+    # int8 weights, int16 activations: much finer than int8 activations.
+    assert np.max(np.abs(u_f - u_q)) < 0.03
+    assert np.mean(np.abs(u_f - u_q)) < 0.005
 
 
 def test_input_rounding_is_half_away_from_zero(linear_task):

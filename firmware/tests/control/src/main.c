@@ -1,5 +1,6 @@
 /*
- * Unit tests for the control logic: complementary filter, PID, int8 MLP.
+ * Unit tests for the control logic: complementary filter, PID, MLP (int8 weights,
+ * int16 activations), wheel observer.
  * Run on the PC: west twister -T firmware/tests -p native_sim/native/64
  */
 
@@ -11,6 +12,7 @@
 #include "nn_model.h"
 #include "nn_vectors.h"
 #include "pid.h"
+#include "wheel_observer.h"
 
 #define DT 0.005f
 
@@ -134,7 +136,7 @@ ZTEST_SUITE(pid, NULL, NULL, NULL, NULL, NULL);
 ZTEST(mlp, test_matches_python_vectors)
 {
 	for (int k = 0; k < NN_VECTOR_COUNT; k++) {
-		int8_t out = mlp_forward_q(&nn_model, nn_vec_in[k]);
+		int16_t out = mlp_forward_q(&nn_model, nn_vec_in[k]);
 
 		zassert_equal(out, nn_vec_out[k], "vector %d: C=%d Python=%d", k, out,
 			      nn_vec_out[k]);
@@ -179,3 +181,58 @@ ZTEST(mlp, test_weight_count)
 }
 
 ZTEST_SUITE(mlp, NULL, NULL, NULL, NULL, NULL);
+
+/* ---------- wheel observer ---------- */
+
+static const struct wheel_observer_params obs_p = {
+	.tau_stall = 0.004f, .w_noload = 575.0f, .I_w = 1e-5f, .b_w = 0.0f, .hall_gain = 0.5f,
+};
+
+ZTEST(observer, test_motor_off_keeps_absolute_speed)
+{
+	struct wheel_observer o;
+
+	wheel_observer_init(&o, &obs_p);
+	wheel_observer_reset(&o, 0.0f);
+	/* Body turns at 1 rad/s, wheel coasts: relative speed is -1 rad/s. */
+	float w = wheel_observer_update(&o, 0.0f, false, 1.0f, DT);
+
+	zassert_within(w, -1.0f, 1e-6f);
+}
+
+ZTEST(observer, test_spin_up_to_no_load_speed)
+{
+	struct wheel_observer o;
+
+	wheel_observer_init(&o, &obs_p);
+	wheel_observer_reset(&o, 0.0f);
+	float w = 0.0f;
+
+	/* Time constant I_w * w_noload / tau_stall = 1.44 s; run 10 s. */
+	for (int i = 0; i < 2000; i++) {
+		w = wheel_observer_update(&o, 1.0f, true, 0.0f, DT);
+	}
+	zassert_within(w, 575.0f, 2.0f, "w=%f", (double)w);
+}
+
+ZTEST(observer, test_first_step)
+{
+	struct wheel_observer o;
+
+	wheel_observer_init(&o, &obs_p);
+	wheel_observer_reset(&o, 0.0f);
+	/* dw = dt * tau_stall * u / I_w = 0.005 * 0.004 * 0.5 / 1e-5 = 1.0 */
+	zassert_within(wheel_observer_update(&o, 0.5f, true, 0.0f, DT), 1.0f, 1e-4f);
+}
+
+ZTEST(observer, test_hall_correction_keeps_sign)
+{
+	struct wheel_observer o;
+
+	wheel_observer_init(&o, &obs_p);
+	o.w_abs = -10.0f;
+	wheel_observer_hall(&o, 20.0f, 0.0f); /* measured |w| = 20, estimate -10 */
+	zassert_within(wheel_observer_speed(&o, 0.0f), -15.0f, 1e-5f);
+}
+
+ZTEST_SUITE(observer, NULL, NULL, NULL, NULL, NULL);

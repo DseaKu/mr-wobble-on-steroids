@@ -10,6 +10,7 @@ target_sources(app PRIVATE
 	src/control/pid.c
 	src/control/mlp_int8.c
 	src/control/nn_model.c
+	src/control/wheel_observer.c
 )
 
 if(CONFIG_WOBBLE_IO_STUB)

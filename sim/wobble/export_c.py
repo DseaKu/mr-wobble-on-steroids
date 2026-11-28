@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .observer import ObserverParams
 from .pid import PidGains
 from .quant import QMlp
 
@@ -24,17 +25,19 @@ def _arr(values, per_line: int = 16) -> str:
     return "\t" + ",\n\t".join(lines)
 
 
-def write_model(q: QMlp, gains: PidGains, path: Path) -> None:
+def write_model(q: QMlp, gains: PidGains, obs: ObserverParams, path: Path) -> None:
     out = [HEADER, '#include "mlp_int8.h"', '#include "nn_model.h"', ""]
     for i, L in enumerate(q.layers):
         out.append(f"static const int8_t l{i}_w[{L.w.size}] = {{\n{_arr(L.w)}\n}};")
         out.append(f"static const int32_t l{i}_b[{L.b.size}] = {{\n{_arr(L.b, 8)}\n}};")
+        out.append(f"static const int32_t l{i}_mult[{L.mult.size}] = {{\n{_arr(L.mult, 6)}\n}};")
+        out.append(f"static const uint8_t l{i}_shift[{L.shift.size}] = {{\n{_arr(L.shift)}\n}};")
         out.append("")
     out.append(f"static const struct mlp_layer layers[{len(q.layers)}] = {{")
     for i, L in enumerate(q.layers):
         n_out, n_in = L.w.shape
         out.append(f"\t{{ .n_in = {n_in}, .n_out = {n_out}, .w = l{i}_w, .b = l{i}_b, "
-                   f".mult = {L.mult}, .shift = {L.shift}, .relu = {str(L.relu).lower()} }},")
+                   f".mult = l{i}_mult, .shift = l{i}_shift, .relu = {str(L.relu).lower()} }},")
     out.append("};")
     out.append("")
     sc = ", ".join(_f(s) for s in q.in_scale)
@@ -53,16 +56,25 @@ def write_model(q: QMlp, gains: PidGains, path: Path) -> None:
     out.append(f"\t.kw = {_f(gains.kw)},")
     out.append(f"\t.i_limit = {_f(gains.i_limit)},")
     out.append("};")
+    out.append("")
+    out.append("/* Motor and wheel model for the wheel-speed observer (sim/wobble/plant.py). */")
+    out.append("const struct wheel_observer_params nn_observer_params = {")
+    out.append(f"\t.tau_stall = {_f(obs.tau_stall)},")
+    out.append(f"\t.w_noload = {_f(obs.w_noload)},")
+    out.append(f"\t.I_w = {_f(obs.I_w)},")
+    out.append(f"\t.b_w = {_f(obs.b_w)},")
+    out.append(f"\t.hall_gain = {_f(obs.hall_gain)},")
+    out.append("};")
     path.write_text("\n".join(out) + "\n")
 
 
 def write_vectors(q: QMlp, q_inputs: np.ndarray, path: Path) -> None:
-    """Test vectors: int8 inputs and the int8 output that Python computes."""
+    """Test vectors: int16 inputs and the int16 output that Python computes."""
     expected = [q.forward_q(x) for x in q_inputs]
     out = [HEADER, "#ifndef NN_VECTORS_H", "#define NN_VECTORS_H", "", "#include <stdint.h>", "",
            f"#define NN_VECTOR_COUNT {len(q_inputs)}", "",
-           f"static const int8_t nn_vec_in[NN_VECTOR_COUNT][3] = {{"]
+           f"static const int16_t nn_vec_in[NN_VECTOR_COUNT][3] = {{"]
     out += [f"\t{{ {x[0]}, {x[1]}, {x[2]} }}," for x in q_inputs]
-    out += ["};", "", "static const int8_t nn_vec_out[NN_VECTOR_COUNT] = {", _arr(expected), "};",
+    out += ["};", "", "static const int16_t nn_vec_out[NN_VECTOR_COUNT] = {", _arr(expected), "};",
             "", "#endif /* NN_VECTORS_H */"]
     path.write_text("\n".join(out) + "\n")

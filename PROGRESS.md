@@ -108,20 +108,33 @@ Rust firmware (old, only in git history, commit 1c72059):
   Run: `west twister -T firmware/tests -p native_sim/native/64` (Linux only).
 - CI: jobs `build`, `firmware-tests` (twister) and `sim-tests` (pytest).
 
+## Decision 2026-11-28: wobble man
+
+- No body existed. Parts on hand: RF-300 type DC motors (3–9 V, 0.06 W, no
+  encoder), DRV8833, 608 bearings, 12 V supply, 3D printer. SG90 servo and a
+  stepper were not usable (no continuous rotation / no driver).
+- New setup: body on a hinge (M8 axle, two 608), two motors as reaction
+  wheels low in the body, electronics outside. Simulation: recovers from about
+  8°, survives a push, works with up to 3° center-of-mass offset.
+- No encoder: wheel-speed observer from the motor model and the gyro. Hall
+  sensor support exists in the observer but is not needed in simulation.
+- DRV8833 VM = 5 V (max 10.8 V). Motors in parallel: AIN/BIN inputs tied.
+- Quantization changed to int8 weights + int16 activations (int8 activations:
+  84 % success, A16W8: 100 %).
+- Pins: DRV8833 IN1 GPIO4 (L4), IN2 GPIO5 (L5), nSLEEP GPIO6 (L6);
+  MPU-6050 SDA GPIO41 (R7), SCL GPIO42 (R6).
+
 ## Open questions
 
-- Mechanics: the model assumes a reaction-wheel pendulum (one DC motor turns
-  a wheel on the body). Is this correct, or is it a wheeled robot?
-- Pins: I2C SDA/SCL for the MPU-6050, encoder A/B, motor driver PWM and
-  direction pins, and the motor driver type.
-- Motor data: voltage, stall torque, no-load speed, encoder counts per turn.
-- Mass, height of the center of mass, wheel inertia (for `PlantParams`).
+- Real motor stall torque and no-load speed at 5 V (estimate: 2 mNm, 575 rad/s).
+- Real mass and center of mass of the printed body (estimate: 71 g, 3.2 cm).
+- Stiffness of the wires to the body.
 
 ## Next step
 
-1. Mount the MPU-6050 on the body. Then set `WOBBLE_IMU_*` from the raw values
-   (upright = theta about 0, gyro sign same as the change of theta).
-2. Gyro bias calibration at startup (average while the body is still).
-3. Encoder and motor driver: wire, check the direction with the motor off.
-4. Enable the motor (30 % limit) and test. Then log data (step 4), fit
-   `PlantParams`, tune the PID, retrain the network.
+1. Print the parts (`hardware/`), check the fits, assemble.
+2. Wire as in `hardware/README.md` (common ground!). Flash, check the gyro
+   calibration and the IMU axes with the motor off.
+3. Enable the motor, check the direction, first balance test.
+4. Measure mass, center of mass and motor torque; update `wobble_man_params`,
+   retrain, compare with the logs.

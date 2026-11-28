@@ -1,17 +1,16 @@
 /*
- * mr-wobble wiring on the ESP32-S3-DevKitC (N16R8).
+ * mr-wobble wiring on the ESP32-S3-DevKitC (N16R8) with the Freenove breakout.
  *
- * Pins that are not used: GPIO0, 3, 45, 46 (strapping), 19, 20 (USB),
- * 26-32 (flash), 33-37 (octal PSRAM), 38 and 48 (RGB LED on some revisions),
- * 43, 44 (UART0).
+ * Not used: GPIO0, 3, 45, 46 (strapping), 19, 20 (USB), 26-32 (flash),
+ * 33-37 (octal PSRAM), 38 and 48 (RGB LED on some revisions), 43, 44 (UART0).
  *
- *   MPU-6050   SDA  GPIO41    SCL  GPIO42    (I2C0, 400 kHz, address 0x68)
- *   Encoder    A    GPIO4     B    GPIO5     (PCNT unit 0, x4 quadrature)
- *   TB6612FNG  PWMA GPIO6     AIN1 GPIO7     AIN2 GPIO15    STBY GPIO16
+ *   MPU-6050  SDA GPIO41 (R7)  SCL GPIO42 (R6)   I2C0, 400 kHz, address 0x68
+ *   DRV8833   IN1 GPIO4 (L4) -> AIN1 and BIN1    IN2 GPIO5 (L5) -> AIN2 and BIN2
+ *             nSLEEP GPIO6 (L6)
+ *             motor 1 on AOUT1/AOUT2, motor 2 on BOUT1/BOUT2 (same direction)
  *
- * Power: MPU-6050 VCC to 3V3. Encoder VCC to 3V3 (or to 5 V only with level
- * shifting of A and B). TB6612FNG VCC to 3V3, VM to the motor supply.
- * Connect all grounds.
+ * Power: DRV8833 VM = 5 V (max 10.8 V, never 12 V). MPU-6050 VCC = 3V3.
+ * All grounds connected (ESP32, sensor, DRV8833, motor supply).
  */
 
 #include <zephyr/dt-bindings/pwm/pwm.h>
@@ -20,15 +19,13 @@
 / {
 	aliases {
 		imu0 = &mpu6050;
-		qdec0 = &pcnt;
 	};
 
 	zephyr,user {
-		pwms = <&ledc0 0 PWM_USEC(50) PWM_POLARITY_NORMAL>; /* 20 kHz */
-		pwm-names = "motor";
-		motor-in1-gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
-		motor-in2-gpios = <&gpio0 15 GPIO_ACTIVE_HIGH>;
-		motor-stby-gpios = <&gpio0 16 GPIO_ACTIVE_HIGH>;
+		pwms = <&ledc0 0 PWM_USEC(50) PWM_POLARITY_NORMAL>,  /* 20 kHz */
+		       <&ledc0 1 PWM_USEC(50) PWM_POLARITY_NORMAL>;
+		pwm-names = "in1", "in2";
+		motor-sleep-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
 	};
 };
 
@@ -47,9 +44,8 @@
 
 &pinctrl {
 	/*
-	 * I2C moved from GPIO1/2 to GPIO41/42 during debugging (Freenove breakout:
-	 * R7 = GPIO41, R6 = GPIO42). The real cause of the failures was a missing
-	 * common ground between the sensor supply and the ESP32.
+	 * I2C moved from GPIO1/2 to GPIO41/42 during debugging. The real cause of
+	 * the failures was a missing common ground between sensor and ESP32.
 	 */
 	i2c0_default: i2c0_default {
 		group1 {
@@ -61,53 +57,11 @@
 		};
 	};
 
-	pcnt_default: pcnt_default {
-		group1 {
-			pinmux = <PCNT0_CH0SIG_GPIO4>,
-				 <PCNT0_CH0CTRL_GPIO5>,
-				 <PCNT0_CH1SIG_GPIO5>,
-				 <PCNT0_CH1CTRL_GPIO4>;
-			bias-pull-up;
-		};
-	};
-
 	ledc0_default: ledc0_default {
 		group1 {
-			pinmux = <LEDC_CH0_GPIO6>;
+			pinmux = <LEDC_CH0_GPIO4>,
+				 <LEDC_CH1_GPIO5>;
 			output-enable;
-		};
-	};
-};
-
-&pcnt {
-	pinctrl-0 = <&pcnt_default>;
-	pinctrl-names = "default";
-	status = "okay";
-	#address-cells = <1>;
-	#size-cells = <0>;
-
-	unit0@0 {
-		reg = <0>;
-		#address-cells = <1>;
-		#size-cells = <0>;
-		filter = <100>; /* 1.25 us glitch filter */
-
-		/* Edges of A, direction from B. */
-		channelA@0 {
-			reg = <0>;
-			sig-pos-mode = <2>;
-			sig-neg-mode = <1>;
-			ctrl-h-mode = <0>;
-			ctrl-l-mode = <1>;
-		};
-
-		/* Edges of B, direction from A. Together: 4 counts per encoder cycle. */
-		channelB@1 {
-			reg = <1>;
-			sig-pos-mode = <1>;
-			sig-neg-mode = <2>;
-			ctrl-h-mode = <0>;
-			ctrl-l-mode = <1>;
 		};
 	};
 };
@@ -121,6 +75,11 @@
 
 	channel0@0 {
 		reg = <0x0>;
+		timer = <0>;
+	};
+
+	channel1@1 {
+		reg = <0x1>;
 		timer = <0>;
 	};
 };

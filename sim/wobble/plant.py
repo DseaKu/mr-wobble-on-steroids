@@ -73,3 +73,17 @@ def linearize(p: PlantParams) -> tuple[np.ndarray, np.ndarray]:
     A = np.array([[0.0, 1.0, 0.0], row1, row2])
     B = np.array([[0.0], [b1], [b2]])
     return A, B
+
+
+def wobble_man_params() -> PlantParams:
+    """Small wobble man on a 608-bearing hinge, two RF-300 motors at 5 V.
+
+    Estimates (measure and replace):
+      motors   2 x 15 g, stall torque about 2 mNm each at 5 V, 575 rad/s no load
+      wheels   2 x 13 g (PLA disc 50 mm + 8 M4 nuts), I_w about 5e-6 each
+      frame    about 15 g (PLA, MPU-6050, wires)
+      mass 71 g, center of mass 3.2 cm above the axle, I_b about 8e-5 kg m^2
+    Both wheels turn the same way, so torques and inertias add.
+    """
+    return PlantParams(m=0.071, l=0.032, I_b=8e-5, I_w=1e-5, tau_stall=0.004,
+                       w_noload=575.0, b_b=2e-5, b_w=2e-7)

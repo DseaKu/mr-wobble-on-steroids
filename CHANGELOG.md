@@ -9,9 +9,17 @@ The project does not have version numbers yet. Entries use dates.
 
 ### Added
 
-- Hardware drivers in `firmware/src/io_hw.c`: MPU-6050 over I2C, wheel encoder
-  with PCNT (x4), TB6612FNG motor driver with LEDC PWM. Pins in
-  `firmware/boards/esp32s3_devkitc_procpu.overlay`.
+- Wobble man setup: 3D-printable base (608 bearings), body and reaction wheels
+  in OpenSCAD (`hardware/`), with STL files, previews and a build guide.
+- Wheel-speed observer without an encoder (Python and C, bit-identical
+  algorithm), tested with ±30 % model error.
+- DRV8833 driver for two motors (slow decay, sleep pin), replaces the
+  TB6612FNG and the encoder.
+- Gyro bias calibration at startup (repeats while the body moves).
+- Kconfig options to invert the IMU tilt and up axes.
+
+- Hardware drivers in `firmware/src/io_hw.c`: MPU-6050 over I2C, motor driver
+  with LEDC PWM. Pins in `firmware/boards/esp32s3_devkitc_procpu.overlay`.
 - Safety: motor off by default, 30 % output limit, motor stop above 30°,
   re-arm after 1 s within 3°, motor stop on IMU errors.
 - Kconfig options for IMU axes, encoder counts per turn, directions, and a
@@ -43,6 +51,12 @@ The project does not have version numbers yet. Entries use dates.
 - `PROGRESS.md` with the plan and the current state.
 
 ### Changed
+
+- Quantization: int8 weights with one scale per neuron, int16 activations
+  (was int8 activations; the angle resolution was too coarse for the new gains).
+- Model and training for the wobble man (2 motors, 71 g, center of mass 3.2 cm),
+  with the observer in the loop, a center-of-mass offset and model errors.
+- Motor output limit default 100 % (VM = 5 V), fall angle 25°.
 
 - I2C for the MPU-6050 moved from GPIO1/2 to GPIO41/42.
 - The summary is printed by a separate low-priority thread. Before, the

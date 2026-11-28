@@ -11,5 +11,6 @@ target_sources(app PRIVATE
 	${CTRL}/comp_filter.c
 	${CTRL}/pid.c
 	${CTRL}/mlp_int8.c
+	${CTRL}/wheel_observer.c
 	${CTRL}/nn_model.c
 )

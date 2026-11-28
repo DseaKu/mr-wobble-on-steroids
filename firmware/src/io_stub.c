@@ -10,14 +10,9 @@ int board_io_init(void)
 int imu_read(struct imu_sample *s)
 {
 	s->acc_y = 0.0f;
-	s->acc_z = 1.0f;
+	s->acc_z = 9.81f;
 	s->gyro = 0.0f;
 	return 0;
-}
-
-float encoder_wheel_speed(void)
-{
-	return 0.0f;
 }
 
 void motor_set(float u)

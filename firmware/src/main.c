@@ -2,8 +2,10 @@
  * mr-wobble: fixed-rate control loop skeleton (Zephyr, C).
  *
  * The loop runs at 200 Hz with an absolute deadline (next = next + 5 ms).
- * Each tick: read the IMU, run the complementary filter, run the controller
- * (PID or int8 network, see Kconfig), set the motor.
+ * At startup it measures the gyro bias (body must be still).
+ * Each tick: read the IMU, run the complementary filter, estimate the wheel
+ * speed (observer, no encoder), run the controller (PID or network, see
+ * Kconfig), set the motor, advance the observer with the applied command.
  * It measures the period, the wake-up delay and the control step time,
  * counts overruns, and prints a summary once each second.
  */
@@ -19,6 +21,7 @@
 #include "mlp_int8.h"
 #include "nn_model.h"
 #include "pid.h"
+#include "wheel_observer.h"
 
 #define PERIOD_US        5000U
 #define REPORT_PERIOD_MS 1000
@@ -36,6 +39,8 @@ struct loop_stats {
 struct control_state {
 	struct comp_filter filter;
 	struct pid pid;
+	struct wheel_observer observer;
+	float gyro_bias;
 	float theta;
 	float gyro;
 	float wheel_speed;
@@ -103,6 +108,8 @@ static void control_init(struct control_state *c)
 {
 	comp_filter_init(&c->filter, CONFIG_WOBBLE_FILTER_ALPHA_PERMILLE / 1000.0f);
 	pid_init(&c->pid, &nn_teacher_gains);
+	wheel_observer_init(&c->observer, &nn_observer_params);
+	c->gyro_bias = 0.0f;
 	c->u = 0.0f;
 	c->armed = false;
 	c->upright_ticks = 0;
@@ -138,9 +145,9 @@ static void control_step(struct control_state *c)
 		motor_set(0.0f);
 		return;
 	}
-	c->theta = comp_filter_update(&c->filter, s.acc_y, s.acc_z, s.gyro, DT_S);
-	c->gyro = s.gyro;
-	c->wheel_speed = encoder_wheel_speed();
+	c->gyro = s.gyro - c->gyro_bias;
+	c->theta = comp_filter_update(&c->filter, s.acc_y, s.acc_z, c->gyro, DT_S);
+	c->wheel_speed = wheel_observer_speed(&c->observer, c->gyro);
 
 #if defined(CONFIG_WOBBLE_CONTROLLER_PID)
 	c->u = pid_update(&c->pid, c->theta, c->gyro, c->wheel_speed, DT_S);
@@ -148,7 +155,51 @@ static void control_step(struct control_state *c)
 	c->u = mlp_control(&nn_model, c->theta, c->gyro, c->wheel_speed);
 #endif
 	update_arming(c);
-	motor_set(c->armed ? CLAMP(c->u, -U_MAX, U_MAX) : 0.0f);
+	bool motor_on = c->armed && IS_ENABLED(CONFIG_WOBBLE_MOTOR_ENABLE);
+	float u_applied = motor_on ? CLAMP(c->u, -U_MAX, U_MAX) : 0.0f;
+
+	motor_set(u_applied);
+	wheel_observer_update(&c->observer, u_applied, motor_on, c->gyro, DT_S);
+}
+
+/*
+ * Average the gyro while the body is still. Repeat until the spread is
+ * small, so a moving body does not give a wrong bias.
+ */
+static void calibrate_gyro(struct control_state *c)
+{
+	const int n = CONFIG_WOBBLE_GYRO_CAL_MS / 5;
+
+	for (int attempt = 1; attempt <= 10; attempt++) {
+		float sum = 0.0f, lo = 1e9f, hi = -1e9f;
+		int got = 0;
+
+		for (int i = 0; i < n; i++) {
+			struct imu_sample s;
+
+			k_msleep(5);
+			if (imu_read(&s) != 0) {
+				continue;
+			}
+			sum += s.gyro;
+			lo = fminf(lo, s.gyro);
+			hi = fmaxf(hi, s.gyro);
+			got++;
+		}
+		if (got < n / 2) {
+			printk("gyro cal: IMU errors, bias stays 0\n");
+			return;
+		}
+		if (hi - lo < 0.05f) {
+			c->gyro_bias = sum / (float)got;
+			printk("gyro cal: bias %.4f rad/s (spread %.4f)\n", (double)c->gyro_bias,
+			       (double)(hi - lo));
+			return;
+		}
+		printk("gyro cal: body moves (spread %.3f rad/s), attempt %d\n", (double)(hi - lo),
+		       attempt);
+	}
+	printk("gyro cal: no still period found, bias stays 0\n");
 }
 
 int main(void)
@@ -161,9 +212,11 @@ int main(void)
 	control_init(&ctrl);
 	if (board_io_init() != 0) {
 		printk("mr-wobble: IMU missing, the motor stays off\n");
+	} else {
+		calibrate_gyro(&ctrl);
 	}
 	printk("mr-wobble: control loop at %u us, controller %s, motor %s (limit %d/1000)\n",
-	       PERIOD_US, IS_ENABLED(CONFIG_WOBBLE_CONTROLLER_PID) ? "PID" : "NN int8",
+	       PERIOD_US, IS_ENABLED(CONFIG_WOBBLE_CONTROLLER_PID) ? "PID" : "NN",
 	       IS_ENABLED(CONFIG_WOBBLE_MOTOR_ENABLE) ? "enabled" : "disabled",
 	       CONFIG_WOBBLE_MOTOR_MAX_PERMILLE);
 

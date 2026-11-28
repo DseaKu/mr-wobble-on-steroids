@@ -4,6 +4,9 @@
 
 Mr. Wobble refuses to fall over. 353 int8 weights make sure of it.
 
+A small 3D-printed body on a hinge, two tiny DC motors with reaction wheels,
+and all electronics outside the body.
+
 A one-axis balancing device (reaction-wheel inverted pendulum) on an ESP32-S3.
 A PID controller balances it in simulation. A small neural network learns to
 copy the PID on the PC, is quantized to int8, and runs on the device.
@@ -15,14 +18,14 @@ here Claude writes the code, in `mr-wobble` a human learns to write it.
 
 | | Value |
 |---|---|
-| Network | 3 → 16 → 16 → 1, ReLU, 353 weights, int8 |
+| Setup | wobble man on a 608 hinge, 2 small DC motors as reaction wheels |
+| Network | 3 → 16 → 16 → 1, ReLU, 353 weights, int8 weights, int16 activations |
 | C vs. Python inference | bit-exact (69 of 69 test vectors) |
-| Control step on ESP32-S3 (int8 network) | 35 µs of a 5 ms budget |
-| Control loop | 200 Hz, 0 overruns |
-| Simulation, random start up to 17° plus a push | PID 99 %, NN float 99 %, NN int8 98 % |
+| Wheel speed | observer from the motor model, no encoder (±30 % model error tested) |
+| Control loop on ESP32-S3 | 200 Hz, 0 overruns, MPU-6050 read about 0.5 ms |
+| Simulation (random start up to 7°, push, 2° offset, model error) | PID 100 %, NN float 100 %, NN quantized 100 % |
 
-The hardware drivers are written. The next step is the test on the real mechanics.
-See [PROGRESS.md](PROGRESS.md).
+The body is not built yet. See [hardware/](hardware/README.md) and [PROGRESS.md](PROGRESS.md).
 
 ## Layout
 
@@ -33,25 +36,32 @@ sim/                    Python + NumPy: model, filter, PID, training, int8 expor
   tests/                pytest
 firmware/               Zephyr RTOS v4.5.0, C
   src/main.c            200 Hz control loop
-  src/control/          complementary filter, PID, int8 MLP, generated model
-  src/board_io.h        IMU, encoder and motor interface
+  src/control/          filter, PID, MLP, wheel observer, generated model
+  src/board_io.h        IMU and motor interface (DRV8833)
   tests/control/        ztest on native_sim
+hardware/               OpenSCAD parts, STL files, build guide
 ```
 
 ## How it works
 
-1. **Model.** `sim/wobble/plant.py` models the body and the reaction wheel,
-   with a DC motor that has back-EMF.
+1. **Model.** `sim/wobble/plant.py` models the body and the reaction wheels,
+   with DC motors that have back-EMF.
 2. **Teacher.** A PID on the angle plus wheel-speed feedback. The start gains
    come from a discrete LQR on the linear model.
 3. **Student.** The network sees the filtered angle, the gyro rate and the
    wheel speed, and learns the PID output from simulated runs with noise
    and pushes.
-4. **int8.** Weights and activations are int8, the accumulator is int32,
-   requantization uses a fixed-point multiplier and shift. The C code
-   (`mlp_int8.c`) gives the same bits as Python (`quant.py`).
-5. **Device.** Each 5 ms tick: read the IMU, run the complementary filter,
-   run the network (or the PID, via Kconfig), set the motor.
+4. **Quantization.** Weights are int8 (one scale per neuron), activations
+   int16, the accumulator int32, requantization with a fixed-point
+   multiplier and shift. int8 activations were too coarse: one angle step
+   changed the motor command by 0.04. The C code (`mlp_int8.c`) gives the
+   same bits as Python (`quant.py`).
+5. **Wheel speed without an encoder.** An observer integrates the motor
+   torque from the model to get the absolute wheel speed and subtracts the
+   gyro rate (`wheel_observer.c`).
+6. **Device.** At startup: gyro bias calibration. Each 5 ms tick: read the
+   IMU, filter, estimate the wheel speed, run the network (or the PID, via
+   Kconfig), set the motor.
 
 ## Simulation
 
@@ -62,31 +72,18 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python train.py      # about 45 s, writes firmware/src/control/nn_model.c
 ```
 
-## Wiring (ESP32-S3-DevKitC)
+## Hardware and wiring
 
-| Part | Signal | GPIO |
-|---|---|---|
-| MPU-6050 (I2C0, 400 kHz, 0x68) | SDA / SCL | 41 / 42 |
-| Wheel encoder (PCNT, x4) | A / B | 4 / 5 |
-| TB6612FNG motor driver | PWMA (20 kHz) / AIN1 / AIN2 / STBY | 6 / 7 / 15 / 16 |
-
-MPU-6050, encoder and TB6612FNG logic run on 3V3. VM of the TB6612FNG goes to
-the motor supply. **Connect all grounds** (the I2C bus does not work without a
-common ground between the sensor and the ESP32).
-
-On the Freenove breakout board each row is `GND | S | VC2`. Power must go to
-the black (GND) and red (VC2) pins. A 2-pin connector across one row always
-puts one wire on the GPIO pin in the middle. Rows: R6 = GPIO42 (SCL),
-R7 = GPIO41 (SDA). The pins are set in
-`firmware/boards/esp32s3_devkitc_procpu.overlay`.
+3D-printable parts (OpenSCAD), parts list, assembly and wiring:
+[hardware/README.md](hardware/README.md).
 
 ### Safety
 
 - The motor is **off by default**. Enable it with `CONFIG_WOBBLE_MOTOR_ENABLE=y`.
-- The output is limited to 30 % (`CONFIG_WOBBLE_MOTOR_MAX_PERMILLE`).
-- Above 30° the motor stops. It starts again only after the body is held
-  within 3° for 1 s.
+- Above 25° the motor stops. It starts again only after the body is held
+  within 3° for 1 s. The base has end stops at about 30°.
 - If the IMU fails, the motor stops.
+- DRV8833 VM is 5 V. Never connect 12 V (maximum 10.8 V).
 
 ## Firmware
 
@@ -104,8 +101,8 @@ make run      # build, flash and open the monitor
 
 Select the controller with Kconfig (`make menuconfig`):
 `WOBBLE_CONTROLLER_NN` (default) or `WOBBLE_CONTROLLER_PID`.
-IMU axes, encoder counts per turn and directions are Kconfig options too
-(`WOBBLE_IMU_*`, `WOBBLE_ENCODER_*`, `WOBBLE_MOTOR_INVERT`).
+IMU axes and directions are Kconfig options too (`WOBBLE_IMU_*`,
+`WOBBLE_MOTOR_INVERT`).
 `WOBBLE_IO_STUB=y` builds without hardware drivers.
 
 Unit tests for the control code (Linux):
