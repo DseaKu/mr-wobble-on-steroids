@@ -57,13 +57,18 @@ class ArmParams:
 
 
 def arm_balancer_params(**kw) -> ArmParams:
-    """Estimates for the first print (measure and replace).
+    """Estimates from the printed design in `hardware/arms/` (measure and replace).
 
-    body   PLA frame 35 g, N20 10 g, ballast (M8 nuts) 40 g, IMU + AS5600 5 g
-    arms   2 x 8 g, CoM 45 mm below the shaft
+    body   PLA parts from the STL volumes at about 70 % fill: body 25 g,
+           foot (R 20) 13 g, bracket 3.5 g; ballast 40 g in the foot;
+           N20 10 g; on the shaft axis: M4 rod, 6 nuts, pulley, cap 16 g.
+           Total 113 g, CoM 41 mm above the floor, I about 1.9e-4 kg m^2.
+    arms   2 x (3.3 g PLA + M8 nut 5 g), CoM 42 mm from the shaft
     motor  N20 1:50 at 5 V, belt 1:1: about 50 mNm stall, 40 rad/s no load
     """
-    return replace(ArmParams(), **kw)
+    base = ArmParams(m_b=0.113, h_b=0.041, I_b=1.9e-4, H=0.110, m_a=0.0166,
+                     r_a=0.042, I_a=6e-6)
+    return replace(base, **kw)
 
 
 def motor_torque(p: ArmParams, u: float, phi_dot: float) -> float:

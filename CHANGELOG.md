@@ -9,6 +9,9 @@ The project does not have version numbers yet. Entries use dates.
 
 ### Added
 
+- Arm balancer 3D parts (`hardware/arms/`): body, two feet (R 20 and R 80 mm),
+  arms, GT2 pulleys, AS5600 magnet cap and bracket, assembly guide. Model
+  parameters now come from the printed geometry.
 - Arm balancer model (`sim/wobble/arms.py`): body on a rounded foot,
   balanced by arms on a belt-driven shoulder shaft (N20 gear motor, AS5600).
   Lagrange model, LQR design, tests, and `sim/arm_feasibility.py`.

@@ -1,5 +1,7 @@
 # Hardware: the wobble man
 
+The arm balancer (next body) is in [`arms/`](arms/README.md).
+
 A small reaction-wheel pendulum on a hinge. Only the motors, the wheels and
 the MPU-6050 ride on the body. The ESP32 and the DRV8833 stay outside.
 

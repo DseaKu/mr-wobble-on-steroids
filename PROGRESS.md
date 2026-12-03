@@ -144,6 +144,12 @@ Rust firmware (old, only in git history, commit 1c72059):
 - The arms hold a constant offset by moving the center of mass. The reaction
   wheel cannot do this.
 
+- 2026-12-03: 3D parts in `hardware/arms/` (OpenSCAD, STL in `hardware/stl/arms_*`).
+  GT2 200 mm belt, motor at 30 mm, shaft at 110 mm. Masses from the STL
+  volumes: body 113 g with 40 g ballast, CoM 41 mm; arms 2 x 8.3 g at 42 mm.
+  Total CoM 44.5 mm: R 80 foot stable, R 20 foot unstable. Feasibility
+  58-59/60 with the new values.
+
 ## Open questions
 
 - Real motor stall torque and no-load speed at 5 V (estimate: 2 mNm, 575 rad/s).
@@ -152,7 +158,7 @@ Rust firmware (old, only in git history, commit 1c72059):
 
 ## Next step
 
-Arm balancer (while the parts ship): 3D parts, AS5600 driver, 4-input
+Arm balancer (while the parts ship): AS5600 driver, 4-input
 controller and network. Then the wobble-man steps below apply the same way.
 
 
