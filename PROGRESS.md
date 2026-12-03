@@ -124,6 +124,26 @@ Rust firmware (old, only in git history, commit 1c72059):
 - Pins: DRV8833 IN1 GPIO4 (L4), IN2 GPIO5 (L5), nSLEEP GPIO6 (L6);
   MPU-6050 SDA GPIO41 (R7), SCL GPIO42 (R6).
 
+## Decision 2026-12-03: arm balancer (next body)
+
+- Idea from the user: upright body on rounded feet, motor and battery low,
+  a belt drives a shoulder shaft with two arms. The arms balance the body.
+- Parts ordered by the user: N20 gear motor, AS5600 (arm angle, I2C 0x36,
+  same bus as the MPU-6050). AS5600 preferred over a potentiometer: no
+  friction, 360 deg, 12 bit, no ADC noise.
+- Model `sim/wobble/arms.py` (energy-conserving, tested). Estimates: body
+  90 g at 30 mm, arms 2 x 8 g, shaft at 120 mm, N20 1:50 at 5 V
+  (50 mNm, 40 rad/s), belt 1:1.
+- Total CoM is about 37 mm high. With free arms, the body is self-righting
+  only for a foot radius above about 45 mm.
+- Plan: two printed feet. R = 80 mm (stable, controller damps the wobble)
+  and R = 20 mm (unstable, real balancing).
+- Simulation (LQR, 4 states theta, theta_dot, phi, phi_dot): R = 20 mm
+  recovers from about 15 deg. With IMU noise, 12-bit AS5600, 2 deg backlash,
+  +-30 % model error, a 4 mNm push and +-2 deg offset: 60/60 trials.
+- The arms hold a constant offset by moving the center of mass. The reaction
+  wheel cannot do this.
+
 ## Open questions
 
 - Real motor stall torque and no-load speed at 5 V (estimate: 2 mNm, 575 rad/s).
@@ -131,6 +151,10 @@ Rust firmware (old, only in git history, commit 1c72059):
 - Stiffness of the wires to the body.
 
 ## Next step
+
+Arm balancer (while the parts ship): 3D parts, AS5600 driver, 4-input
+controller and network. Then the wobble-man steps below apply the same way.
+
 
 1. Print the parts (`hardware/`), check the fits, assemble.
 2. Wire as in `hardware/README.md` (common ground!). Flash, check the gyro

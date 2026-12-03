@@ -9,6 +9,9 @@ The project does not have version numbers yet. Entries use dates.
 
 ### Added
 
+- Arm balancer model (`sim/wobble/arms.py`): body on a rounded foot,
+  balanced by arms on a belt-driven shoulder shaft (N20 gear motor, AS5600).
+  Lagrange model, LQR design, tests, and `sim/arm_feasibility.py`.
 - Wobble man setup: 3D-printable base (608 bearings), body and reaction wheels
   in OpenSCAD (`hardware/`), with STL files, previews and a build guide.
 - Wheel-speed observer without an encoder (Python and C, bit-identical
